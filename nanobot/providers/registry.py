@@ -107,7 +107,9 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         default_api_base="https://openrouter.ai/api/v1",
         strip_model_prefix=False,
         model_overrides=(),
-        supports_prompt_caching=True,
+        # Disabled: OpenRouter routes to many providers, not all support
+        # cache_control content blocks (e.g. StepFun rejects them).
+        supports_prompt_caching=False,
     ),
     # AiHubMix: global gateway, OpenAI-compatible interface.
     # strip_model_prefix=True: it doesn't understand "anthropic/claude-3",

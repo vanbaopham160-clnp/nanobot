@@ -1,5 +1,6 @@
 """Base LLM provider interface."""
 
+import json
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
@@ -52,9 +53,29 @@ class LLMProvider(ABC):
         for msg in messages:
             content = msg.get("content")
 
+            role = msg.get("role")
+
+            # Tool results must always be strings — JSON-serialize non-string content
+            # (e.g. MCP tools returning structured JSON via session history)
+            if role == "tool" and not isinstance(content, str):
+                clean = dict(msg)
+                if content is None:
+                    clean["content"] = "(empty)"
+                else:
+                    clean["content"] = json.dumps(content, ensure_ascii=False)
+                result.append(clean)
+                continue
+
+            # None content on non-tool messages — StepFun rejects content:null
+            if content is None:
+                clean = dict(msg)
+                clean["content"] = "" if (role == "assistant" and msg.get("tool_calls")) else "(empty)"
+                result.append(clean)
+                continue
+
             if isinstance(content, str) and not content:
                 clean = dict(msg)
-                clean["content"] = None if (msg.get("role") == "assistant" and msg.get("tool_calls")) else "(empty)"
+                clean["content"] = "" if (role == "assistant" and msg.get("tool_calls")) else "(empty)"
                 result.append(clean)
                 continue
 
@@ -71,8 +92,8 @@ class LLMProvider(ABC):
                     clean = dict(msg)
                     if filtered:
                         clean["content"] = filtered
-                    elif msg.get("role") == "assistant" and msg.get("tool_calls"):
-                        clean["content"] = None
+                    elif role == "assistant" and msg.get("tool_calls"):
+                        clean["content"] = ""
                     else:
                         clean["content"] = "(empty)"
                     result.append(clean)
@@ -88,6 +109,29 @@ class LLMProvider(ABC):
         return result
 
     @staticmethod
+    def _merge_consecutive_user_messages(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Merge consecutive user messages into one.
+
+        Strict providers (e.g. StepFun) reject conversations with multiple
+        consecutive messages from the same role.  This collapses runs of
+        user messages into a single message with contents joined by newlines.
+        """
+        if not messages:
+            return messages
+        result: list[dict[str, Any]] = [messages[0]]
+        for msg in messages[1:]:
+            prev = result[-1]
+            if msg.get("role") == "user" and prev.get("role") == "user":
+                prev_text = prev.get("content") or ""
+                cur_text = msg.get("content") or ""
+                merged = dict(prev)
+                merged["content"] = f"{prev_text}\n{cur_text}".strip()
+                result[-1] = merged
+            else:
+                result.append(msg)
+        return result
+
+    @staticmethod
     def _sanitize_request_messages(
         messages: list[dict[str, Any]],
         allowed_keys: frozenset[str],
@@ -97,7 +141,7 @@ class LLMProvider(ABC):
         for msg in messages:
             clean = {k: v for k, v in msg.items() if k in allowed_keys}
             if clean.get("role") == "assistant" and "content" not in clean:
-                clean["content"] = None
+                clean["content"] = ""
             sanitized.append(clean)
         return sanitized
 
@@ -110,6 +154,7 @@ class LLMProvider(ABC):
         max_tokens: int = 4096,
         temperature: float = 0.7,
         reasoning_effort: str | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> LLMResponse:
         """
         Send a chat completion request.

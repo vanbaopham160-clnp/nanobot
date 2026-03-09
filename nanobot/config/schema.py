@@ -329,6 +329,21 @@ class ToolsConfig(Base):
     mcp_servers: dict[str, MCPServerConfig] = Field(default_factory=dict)
 
 
+class LangfuseConfig(Base):
+    """Langfuse observability configuration."""
+
+    enabled: bool = False
+    base_url: str = ""  # Langfuse server URL, e.g. "https://cloud.langfuse.com"
+    public_key: str = ""  # pk-lf-...
+    secret_key: str = ""  # sk-lf-...
+
+
+class ObservabilityConfig(Base):
+    """Observability configuration."""
+
+    langfuse: LangfuseConfig = Field(default_factory=LangfuseConfig)
+
+
 class Config(BaseSettings):
     """Root configuration for nanobot."""
 
@@ -337,6 +352,7 @@ class Config(BaseSettings):
     providers: ProvidersConfig = Field(default_factory=ProvidersConfig)
     gateway: GatewayConfig = Field(default_factory=GatewayConfig)
     tools: ToolsConfig = Field(default_factory=ToolsConfig)
+    observability: ObservabilityConfig = Field(default_factory=ObservabilityConfig)
 
     @property
     def workspace_path(self) -> Path:

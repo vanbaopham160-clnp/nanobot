@@ -267,6 +267,7 @@ def _make_provider(config: Config):
 def _load_runtime_config(config: str | None = None, workspace: str | None = None) -> Config:
     """Load config and optionally override the active workspace."""
     from nanobot.config.loader import load_config, set_config_path
+    from nanobot.observability.langfuse import init_langfuse
 
     config_path = None
     if config:
@@ -280,6 +281,11 @@ def _load_runtime_config(config: str | None = None, workspace: str | None = None
     loaded = load_config(config_path)
     if workspace:
         loaded.agents.defaults.workspace = workspace
+
+    # Initialize observability (Langfuse) early, before any LLM calls
+    if init_langfuse(loaded):
+        console.print("[green]✓[/green] Langfuse tracing enabled")
+
     return loaded
 
 
@@ -464,6 +470,8 @@ def gateway(
             cron.stop()
             agent.stop()
             await channels.stop_all()
+            from nanobot.observability.langfuse import flush_langfuse
+            flush_langfuse()
 
     asyncio.run(run())
 
@@ -549,6 +557,8 @@ def agent(
                 response = await agent_loop.process_direct(message, session_id, on_progress=_cli_progress)
             _print_agent_response(response, render_markdown=markdown)
             await agent_loop.close_mcp()
+            from nanobot.observability.langfuse import flush_langfuse
+            flush_langfuse()
 
         asyncio.run(run_once())
     else:

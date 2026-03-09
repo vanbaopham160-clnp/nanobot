@@ -181,6 +181,7 @@ class AgentLoop:
         self,
         initial_messages: list[dict],
         on_progress: Callable[..., Awaitable[None]] | None = None,
+        trace_context: dict[str, Any] | None = None,
     ) -> tuple[str | None, list[str], list[dict]]:
         """Run the agent iteration loop. Returns (final_content, tools_used, messages)."""
         messages = initial_messages
@@ -191,6 +192,14 @@ class AgentLoop:
         while iteration < self.max_iterations:
             iteration += 1
 
+            # Build per-call metadata for observability (e.g. Langfuse via LiteLLM)
+            metadata = None
+            if trace_context:
+                metadata = {
+                    **trace_context,
+                    "generation_name": f"iteration-{iteration}",
+                }
+
             response = await self.provider.chat(
                 messages=messages,
                 tools=self.tools.get_definitions(),
@@ -198,6 +207,7 @@ class AgentLoop:
                 temperature=self.temperature,
                 max_tokens=self.max_tokens,
                 reasoning_effort=self.reasoning_effort,
+                metadata=metadata,
             )
 
             if response.has_tool_calls:
@@ -347,7 +357,11 @@ class AgentLoop:
                 history=history,
                 current_message=msg.content, channel=channel, chat_id=chat_id,
             )
-            final_content, _, all_msgs = await self._run_agent_loop(messages)
+            from nanobot.observability.langfuse import create_trace
+            trace_ctx = create_trace(key, channel, msg.sender_id)
+            final_content, _, all_msgs = await self._run_agent_loop(
+                messages, trace_context=trace_ctx,
+            )
             self._save_turn(session, all_msgs, 1 + len(history))
             self.sessions.save(session)
             return OutboundMessage(channel=channel, chat_id=chat_id,
@@ -432,8 +446,11 @@ class AgentLoop:
                 channel=msg.channel, chat_id=msg.chat_id, content=content, metadata=meta,
             ))
 
+        from nanobot.observability.langfuse import create_trace
+        trace_ctx = create_trace(key, msg.channel, msg.sender_id)
         final_content, _, all_msgs = await self._run_agent_loop(
             initial_messages, on_progress=on_progress or _bus_progress,
+            trace_context=trace_ctx,
         )
 
         if final_content is None:

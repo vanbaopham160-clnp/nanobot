@@ -214,6 +214,7 @@ class LiteLLMProvider(LLMProvider):
         max_tokens: int = 4096,
         temperature: float = 0.7,
         reasoning_effort: str | None = None,
+        metadata: dict[str, Any] | None = None,
     ) -> LLMResponse:
         """
         Send a chat completion request via LiteLLM.
@@ -241,7 +242,10 @@ class LiteLLMProvider(LLMProvider):
 
         kwargs: dict[str, Any] = {
             "model": model,
-            "messages": self._sanitize_messages(self._sanitize_empty_content(messages), extra_keys=extra_msg_keys),
+            "messages": self._sanitize_messages(
+                self._merge_consecutive_user_messages(self._sanitize_empty_content(messages)),
+                extra_keys=extra_msg_keys,
+            ),
             "max_tokens": max_tokens,
             "temperature": temperature,
         }
@@ -268,6 +272,9 @@ class LiteLLMProvider(LLMProvider):
         if tools:
             kwargs["tools"] = tools
             kwargs["tool_choice"] = "auto"
+
+        if metadata:
+            kwargs["metadata"] = metadata
 
         try:
             response = await acompletion(**kwargs)
